@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<!-- Copyright (c) 2026 John Beimfohr. All rights reserved. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NYC Airbnb: private rooms vs entire homes</title>
+<style>
+  :root { --ink:#1b2430; --muted:#5c6b7a; --line:#d9e1ea; --bg:#f3f6f9; --card:#fff; --priv:#0f6e56; --ent:#1d4e89; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font-family: ui-sans-serif, system-ui, sans-serif; }
+  header { padding:22px 28px 8px; }
+  h1 { margin:0 0 6px; font-size:28px; }
+  .sub { margin:0; color:var(--muted); max-width:900px; line-height:1.4; }
+  .controls { display:flex; gap:10px; flex-wrap:wrap; padding:14px 28px; }
+  button { border:1px solid var(--line); background:#fff; border-radius:999px; padding:7px 12px; cursor:pointer; font:inherit; }
+  button.on { background:#1b2430; color:#fff; border-color:#1b2430; }
+  main { padding:0 28px 28px; display:grid; grid-template-columns: 1.1fr .9fr; gap:14px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; }
+  h2 { margin:0 0 8px; font-size:15px; }
+  .kpis { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; grid-column:1 / -1; }
+  .kpi { background:#fff; border:1px solid var(--line); border-radius:12px; padding:12px 14px; }
+  .kpi b { display:block; font-size:26px; }
+  .kpi span { color:var(--muted); font-size:13px; }
+  svg { width:100%; height:280px; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:right; padding:6px; border-bottom:1px solid #eef2f6; }
+  th:first-child, td:first-child { text-align:left; }
+  .note { grid-column:1 / -1; color:var(--muted); font-size:13px; line-height:1.45; }
+  .empty { color:var(--muted); padding:20px 0; }
+  @media (max-width:900px){ main{ grid-template-columns:1fr; } .kpis{ grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>A private room is usually cheaper than an entire home in New York City. It is not always cheaper.</h1>
+  <p class="sub">Question: will booking a private room always cost less than a whole apartment? Data: Inside Airbnb NYC listings snapshot dated June 14, 2026.</p>
+</header>
+<div class="controls" id="boroughs"></div>
+<main>
+  <div class="kpis">
+    <div class="kpi"><b id="k-priv">$105</b><span>Median private-room price</span></div>
+    <div class="kpi"><b id="k-ent">$217</b><span>Median entire-home price</span></div>
+    <div class="kpi"><b id="k-share">77%</b><span>Private rooms priced below the entire-home median</span></div>
+  </div>
+  <section class="card">
+    <h2>Median nightly price by borough</h2>
+    <svg id="bars" viewBox="0 0 640 280" role="img" aria-label="Median price by borough"></svg>
+  </section>
+  <section class="card">
+    <h2>How many listings fall in each price band</h2>
+    <svg id="bands" viewBox="0 0 640 280" role="img" aria-label="Listing counts by price band"></svg>
+  </section>
+  <section class="card" style="grid-column:1 / -1">
+    <h2>Borough detail</h2>
+    <table>
+      <thead><tr><th>Borough</th><th>Entire homes</th><th>Median entire</th><th>Private rooms</th><th>Median private</th><th>Private rooms below entire median</th></tr></thead>
+      <tbody id="tbl"></tbody>
+    </table>
+  </section>
+  <p class="note">Cleaning: 30,555 listings in the file. 8,758 have no price. I kept entire homes and private rooms with a price above $0 and below $1,000: 11,131 entire homes and 9,438 private rooms. Hotel rooms and shared rooms are left out. Price is the listed nightly price, not a booked stay, and many listings have a 30-night minimum. Among stays with a minimum of 7 nights or less, the medians rise to $374 for entire homes and $242 for private rooms, so the gap stays, but the cheap medians above mix short and long minimums. A private room can still cost more than a given apartment. Source: Inside Airbnb, New York City, 14 June 2026, listings.csv.</p>
+</main>
+<script>
+const rows = [
+  {b:"Bronx", eN:319, eM:135, pN:504, pM:78.5, share:0.778},
+  {b:"Brooklyn", eN:3514, eM:195, pN:3530, pM:93, share:0.785},
+  {b:"Manhattan", eN:5820, eM:252.5, pN:3112, pM:157.5, share:0.674},
+  {b:"Queens", eN:1346, eM:160, pN:2134, pM:84, share:0.776},
+  {b:"Staten Island", eN:132, eM:117, pN:158, pM:94.5, share:0.633}
+];
+const bands = [
+  {label:"Under $75", e:374, p:3058},
+  {label:"$75–124", e:1435, p:2383},
+  {label:"$125–199", e:3203, p:1611},
+  {label:"$200–299", e:2717, p:1161},
+  {label:"$300–499", e:2150, p:841},
+  {label:"$500–999", e:1252, p:384}
+];
+const city = {eN:11131, eM:217, pN:9438, pM:105, share:0.772};
+let selected = "All";
+const boroughs = ["All", ...rows.map(r=>r.b)];
+document.getElementById("boroughs").innerHTML = boroughs.map(b=>`<button data-b="${b}">${b}</button>`).join("");
+document.getElementById("boroughs").addEventListener("click", ev => {
+  const b = ev.target.dataset.b; if(!b) return;
+  selected = b; render();
+});
+function money(n){ return "$" + (Math.round(n*10)/10).toString().replace(/\.0$/,""); }
+function current(){
+  if(selected==="All") return {label:"All boroughs", ...city, rows};
+  const r = rows.find(x=>x.b===selected);
+  return {label:r.b, eN:r.eN, eM:r.eM, pN:r.pN, pM:r.pM, share:r.share, rows:[r]};
+}
+function render(){
+  [...document.querySelectorAll("#boroughs button")].forEach(btn => btn.classList.toggle("on", btn.dataset.b===selected));
+  const c = current();
+  document.getElementById("k-priv").textContent = money(c.pM);
+  document.getElementById("k-ent").textContent = money(c.eM);
+  document.getElementById("k-share").textContent = Math.round(c.share*100) + "%";
+  const show = selected==="All" ? rows : rows.filter(r=>r.b===selected);
+  const maxM = 280;
+  let bars = "";
+  show.forEach((r,i) => {
+    const x = 40 + i*(560/show.length);
+    const w = Math.min(36, 180/show.length);
+    const hE = r.eM/maxM*200, hP = r.pM/maxM*200;
+    bars += `<rect x="${x}" y="${230-hE}" width="${w}" height="${hE}" fill="#1d4e89"/>`;
+    bars += `<rect x="${x+w+4}" y="${230-hP}" width="${w}" height="${hP}" fill="#0f6e56"/>`;
+    bars += `<text x="${x+w}" y="250" text-anchor="middle" font-size="11" fill="#5c6b7a">${r.b}</text>`;
+  });
+  bars += `<text x="40" y="18" font-size="12" fill="#1d4e89">Entire home</text><text x="140" y="18" font-size="12" fill="#0f6e56">Private room</text>`;
+  document.getElementById("bars").innerHTML = bars;
+  // bands are citywide only; note that in the chart title via caption already. Filter does not change bands.
+  const maxC = 3400;
+  let bd = `<text x="8" y="16" font-size="12" fill="#5c6b7a">Citywide counts, all boroughs</text>`;
+  bands.forEach((b,i) => {
+    const y = 32 + i*40;
+    bd += `<text x="8" y="${y+14}" font-size="12">${b.label}</text>`;
+    bd += `<rect x="110" y="${y}" width="${b.e/maxC*480}" height="14" fill="#1d4e89"/>`;
+    bd += `<rect x="110" y="${y+16}" width="${b.p/maxC*480}" height="14" fill="#0f6e56"/>`;
+  });
+  document.getElementById("bands").innerHTML = bd;
+  document.getElementById("tbl").innerHTML = (selected==="All"?rows:show).map(r => `<tr><td>${r.b}</td><td>${r.eN.toLocaleString()}</td><td>${money(r.eM)}</td><td>${r.pN.toLocaleString()}</td><td>${money(r.pM)}</td><td>${Math.round(r.share*100)}%</td></tr>`).join("");
+}
+render();
+</script>
+</body>
+</html>
